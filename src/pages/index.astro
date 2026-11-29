@@ -40,7 +40,6 @@ input,select,textarea{font:inherit;font-size:16px}
 @keyframes rise{0%{top:110%}100%{top:-50%}}
 @media (prefers-reduced-motion:reduce){.m-line::after{animation:none;display:none}}
 .mk{background:linear-gradient(transparent 62%,rgba(212,175,55,.38) 62%);padding:0 2px}
-@supports (animation-timeline: view()){h2{animation:fadeUp linear both;animation-timeline:view();animation-range:entry 0% cover 25%}@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}}
 @media (max-width:760px){.tb svg{width:18px;height:46px}.tb p:last-child{font-size:20px!important}.tb div{min-width:74px!important}.tbs{gap:4px 8px!important}}
 .pc-bar{display:flex}@media (max-width:760px){.pc-bar{display:none}}
 .wn-bg{background:linear-gradient(90deg,rgba(244,247,250,.97) 0%,rgba(244,247,250,.9) 45%,rgba(244,247,250,.72) 100%),url(/fc/whynow.jpg) right center/cover no-repeat #F4F7FA}
@@ -51,6 +50,11 @@ body::before{content:'';position:fixed;top:0;left:0;right:0;bottom:0;z-index:-1;
 .ch-bg{background:url(/fc/challenges-bg.jpg) right bottom/cover no-repeat #F6F1E6}
 @media (max-width:760px){.ch-bg{background:linear-gradient(rgba(246,241,230,.35),rgba(246,241,230,.6)),url(/fc/challenges-bg.jpg) 80% bottom/cover no-repeat #F6F1E6}}
 #spMenu[hidden]{display:none!important}
+.js-rv .rv{opacity:0;transform:translateY(28px);transition:opacity .9s cubic-bezier(.22,.61,.36,1),transform .9s cubic-bezier(.22,.61,.36,1);transition-delay:var(--rv-delay,0s);will-change:opacity,transform}
+.js-rv .rv.rv-in{opacity:1;transform:none}
+.js-rv .hero-inner>*{opacity:0;transform:translateY(20px);animation:heroIn 1s cubic-bezier(.22,.61,.36,1) forwards}
+@keyframes heroIn{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.js-rv .rv,.js-rv .hero-inner>*{opacity:1!important;transform:none!important;transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
@@ -498,6 +502,15 @@ body::before{content:'';position:fixed;top:0;left:0;right:0;bottom:0;z-index:-1;
 
 </div>
 <script is:inline>
+(function(){var d=document.documentElement;if(!('IntersectionObserver' in window))return;d.classList.add('js-rv');
+document.addEventListener('DOMContentLoaded',function(){
+var hi=document.querySelectorAll('.hero-inner>*');for(var i=0;i<hi.length;i++)hi[i].style.animationDelay=(0.15+i*0.12)+'s';
+var sel='main section > div > *, section > div > div > *, section ul > li, section ol > li, section article, section figure, section table, section details';
+var nodes=[];[].slice.call(document.querySelectorAll(sel)).forEach(function(el){if(el.closest('#top')||el.closest('.m-lines')||el.closest('#spMenu')||el.closest('.rv')||el.offsetParent===null)return;el.classList.add('rv');nodes.push(el);});
+nodes.forEach(function(el){var sib=el.parentElement?[].indexOf.call(el.parentElement.children,el):0;el.style.setProperty('--rv-delay',Math.min(sib,6)*0.09+'s');});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('rv-in');io.unobserve(e.target);}});},{rootMargin:'0px 0px -8% 0px',threshold:0.08});
+nodes.forEach(function(el){io.observe(el);});
+});})();
 document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('menuBtn'),m=document.getElementById('spMenu');if(!b||!m)return;function set(o){m.hidden=!o;b.setAttribute('aria-expanded',o?'true':'false');b.setAttribute('aria-label',o?'メニューを閉じる':'メニューを開く');b.querySelector('.ico-open').hidden=o;b.querySelector('.ico-close').hidden=!o}b.addEventListener('click',function(){set(m.hidden)});m.addEventListener('click',function(e){if(e.target.closest('a'))set(false)})});
 </script>
 </body>
