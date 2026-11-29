@@ -1,194 +1,504 @@
 ---
-import {
-	getEmDashCollection,
-	getTermsForEntries,
-	getSiteSettings,
-} from "emdash";
-import Base from "../layouts/Base.astro";
-import PostCard from "../components/PostCard.astro";
-import { resolveBlogSiteIdentity } from "../utils/site-identity";
-
-// Limit to what we render (1 featured + 6 grid). The DB does the slicing
-// instead of fetching every post and discarding the tail in JS.
-const POSTS_PER_PAGE = 7;
-
-const [{ entries: posts, cacheHint }, settings] = await Promise.all([
-	getEmDashCollection("posts", {
-		orderBy: { published_at: "desc" },
-		limit: POSTS_PER_PAGE + 1, // +1 to detect "view all" need
-	}),
-	getSiteSettings(),
-]);
-const { siteTitle, siteTagline } = resolveBlogSiteIdentity(settings);
-
-if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
-
-// Trim the lookahead post used to detect overflow
-const visiblePosts = posts.slice(0, POSTS_PER_PAGE);
-const hasMorePosts = posts.length > POSTS_PER_PAGE;
-
-// Find the first post with a featured image for the hero
-const featuredPost = visiblePosts.find((p) => p.data.featured_image);
-const featuredIndex = featuredPost ? visiblePosts.indexOf(featuredPost) : -1;
-
-// Get remaining posts (exclude featured if found, limit to 6 for grid)
-const gridPosts = visiblePosts
-	.filter((_, i) => i !== featuredIndex)
-	.slice(0, 6);
-
-// Single batched query for tags across the featured post + grid posts.
-// Avoids the N+1 pattern of calling getEntryTerms() per entry.
-// Bylines are already hydrated on entry.data.bylines by getEmDashCollection.
-const tagEntryIds = [
-	...(featuredPost ? [featuredPost.data.id] : []),
-	...gridPosts.map((p) => p.data.id),
-];
-const tagsByEntry = await getTermsForEntries("posts", tagEntryIds, "tag");
-
-const featuredTags = featuredPost
-	? (tagsByEntry.get(featuredPost.data.id) ?? []).map((t) => ({
-			slug: t.slug,
-			label: t.label,
-		}))
-	: [];
-
-const gridPostsWithTags = gridPosts.map((post) => ({
-	post,
-	tags: (tagsByEntry.get(post.data.id) ?? []).map((t) => ({
-		slug: t.slug,
-		label: t.label,
-	})),
-}));
+// Beau Belle FC加盟店募集ページ（トップページ）
 ---
-
-<Base title={siteTitle} description={siteTagline}>
-	<header class="band intro">
-		<div class="frame home-intro">
-			<div>
-				<p class="eyebrow">Blog</p>
-				<h1 class="intro__title">{siteTitle}</h1>
-				{siteTagline && <p class="intro__subtitle">{siteTagline}</p>}
-			</div>
-			<a
-				href="/rss.xml"
-				type="application/rss+xml"
-				class="btn btn--ghost btn--sm home-intro__rss"
-			>
-				<svg
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.75"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<path d="M4 11a9 9 0 0 1 9 9"></path>
-					<path d="M4 4a16 16 0 0 1 16 16"></path>
-					<circle cx="5" cy="19" r="1"></circle>
-				</svg>
-				RSS feed
-			</a>
-		</div>
-	</header>
-
-	{
-		posts.length === 0 ? (
-			<section class="band section">
-				<div class="frame">
-					<div class="empty-state">
-						<h2 class="empty-state__title">No posts yet</h2>
-						<p class="empty-state__text">
-							Create your first post in the admin panel.
-						</p>
-						<div class="empty-state__actions">
-							<a href="/_emdash/admin/content/posts/new" class="btn">
-								Create a post
-							</a>
-						</div>
-					</div>
-				</div>
-			</section>
-		) : (
-			<>
-				{featuredPost && (
-					<section class="band section">
-						<div class="frame">
-							<PostCard
-								post={featuredPost}
-								tags={featuredTags}
-								variant="feature"
-								headingLevel={2}
-								priority
-							/>
-						</div>
-					</section>
-				)}
-
-				{gridPostsWithTags.length > 0 && (
-					<section class="band section" aria-labelledby="latest-posts">
-						<div class="frame">
-							<div class="section-head">
-								<h2 id="latest-posts" class="section-head__title">
-									Latest posts
-								</h2>
-								{hasMorePosts && (
-									<a href="/posts" class="arrow-link">
-										View all<span class="sr-only"> posts</span>
-										<svg
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="1.75"
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											aria-hidden="true"
-										>
-											<path d="M5 12h14" />
-											<path d="m12 5 7 7-7 7" />
-										</svg>
-									</a>
-								)}
-							</div>
-							<div class="post-grid">
-								{gridPostsWithTags.map(({ post, tags }) => (
-									<PostCard
-										post={post}
-										tags={tags}
-										variant="card"
-										headingLevel={3}
-									/>
-								))}
-							</div>
-						</div>
-					</section>
-				)}
-			</>
-		)
-	}
-</Base>
-
-<style>
-	.home-intro {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		align-items: end;
-		gap: var(--spacing-6) var(--spacing-8);
-	}
-
-	/* Lifts the pill from the line box's bottom onto the last line's baseline */
-	.home-intro__rss {
-		margin-block-end: var(--spacing-2);
-	}
-
-	@media (max-width: 720px) {
-		.home-intro {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		.home-intro__rss {
-			justify-self: start;
-			margin-block-end: 0;
-		}
-	}
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beau Belle FC加盟店募集｜整体院・美容・健康サロンのフランチャイズ</title>
+<meta name="description" content="整体技術×ブランド×経営システムで、長く続く整体院経営を。Beau Belle（福島県福島市）のフランチャイズ加盟店募集。整体院のほか美容・健康サロン業態でも出店可能、全国対応。">
+<meta property="og:title" content="Beau Belle FC加盟店募集">
+<meta property="og:description" content="整体院・美容・健康サロンのフランチャイズ加盟店募集。全国で出店可能です。">
+<meta property="og:image" content="/fc/hero-bg.jpg">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="/fc/logo-mark-navy.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style is:global>
+body{margin:0;background:#E9F1F9;position:relative;z-index:0;color:#1A2433;font-family:"Inter","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",Meiryo,sans-serif}
+:lang(ja){line-height:1.8;line-break:strict;overflow-wrap:anywhere;font-feature-settings:"palt" 1}
+h1,h2,h3,p{margin:0}
+@supports (word-break:auto-phrase){:lang(ja) h1,:lang(ja) h2,:lang(ja) h3{word-break:auto-phrase;text-wrap:balance}}
+a{color:#1B365D}a:hover{color:#10223D}
+table td,table th,input,select,textarea{font-feature-settings:normal}
+details summary{cursor:pointer;list-style:none}details summary::-webkit-details-marker{display:none}
+details[open] .faq-plus{transform:rotate(45deg)}
+input,select,textarea{font:inherit;font-size:16px}
+.hero-bg{background:linear-gradient(90deg,rgba(20,40,75,.55) 0%,rgba(20,40,75,.25) 45%,rgba(20,40,75,0) 65%),url(/fc/hero-bg.jpg) 70% center/cover no-repeat #1B365D}
+@media (max-width:760px){.hero-bg{background:linear-gradient(rgba(20,40,75,.42),rgba(20,40,75,.62) 55%,rgba(20,40,75,.78)),url(/fc/hero-bg.jpg) 92% center/cover no-repeat #1B365D;text-shadow:0 1px 8px rgba(10,25,50,.55)}.hero-h1{font-size:26px!important}.hero-lead{font-size:14px!important;line-height:1.85!important}.hero-sub{font-size:13px!important}.hero-logo{height:44px!important}.hero-inner{gap:16px!important}.hero-badge{font-size:16px!important;padding:8px 18px!important;gap:8px!important}}
+.sp-bar{display:none}.sp-only{display:none}
+@media (max-width:760px){.sp-only{display:flex}}
+@media (max-width:760px){.nav-link{display:none}}
+@media (max-width:760px){.sp-bar{display:block}}
+.m-lines{position:absolute;top:0;left:0;right:0;bottom:0;margin:auto;width:90%;pointer-events:none;z-index:0}
+.m-line{position:absolute;width:1px;height:100%;top:0;left:50%;background:rgba(27,54,93,.08);overflow:hidden}
+.m-line::after{content:'';display:block;position:absolute;height:22%;width:100%;top:110%;left:0;background:linear-gradient(to top,rgba(212,175,55,0) 0%,#D4AF37 75%,#D4AF37 100%);animation:rise 7s 0s infinite;animation-fill-mode:forwards;animation-timing-function:cubic-bezier(.4,.26,0,.97)}
+.m-line:nth-child(1){margin-left:-25%}.m-line:nth-child(1)::after{animation-delay:2s}
+.m-line:nth-child(3){margin-left:25%}.m-line:nth-child(3)::after{animation-delay:2.5s}
+@keyframes rise{0%{top:110%}100%{top:-50%}}
+@media (prefers-reduced-motion:reduce){.m-line::after{animation:none;display:none}}
+.mk{background:linear-gradient(transparent 62%,rgba(212,175,55,.38) 62%);padding:0 2px}
+@supports (animation-timeline: view()){h2{animation:fadeUp linear both;animation-timeline:view();animation-range:entry 0% cover 25%}@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}}
+@media (max-width:760px){.tb svg{width:18px;height:46px}.tb p:last-child{font-size:20px!important}.tb div{min-width:74px!important}.tbs{gap:4px 8px!important}}
+.pc-bar{display:flex}@media (max-width:760px){.pc-bar{display:none}}
+.wn-bg{background:linear-gradient(90deg,rgba(244,247,250,.97) 0%,rgba(244,247,250,.9) 45%,rgba(244,247,250,.72) 100%),url(/fc/whynow.jpg) right center/cover no-repeat #F4F7FA}
+@media (max-width:760px){.wn-bg{background:linear-gradient(rgba(244,247,250,.86),rgba(244,247,250,.94)),url(/fc/whynow.jpg) 70% center/cover no-repeat #F4F7FA}}
+body::before{content:'';position:fixed;top:0;left:0;right:0;bottom:0;z-index:-1;pointer-events:none;background-color:#E9F1F9;background-image:radial-gradient(ellipse at 85% 10%,rgba(255,255,255,.7),rgba(255,255,255,0) 55%),linear-gradient(rgba(27,54,93,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(27,54,93,.07) 1px,transparent 1px),linear-gradient(rgba(27,54,93,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(27,54,93,.035) 1px,transparent 1px);background-size:100% 100%,120px 120px,120px 120px,24px 24px,24px 24px;background-position:0 0,-1px -1px,-1px -1px,-1px -1px,-1px -1px}
+@media (max-width:760px){.hero-bg{background:linear-gradient(rgba(20,40,75,.72),rgba(20,40,75,.86)),url(/fc/hero-bg.jpg) 92% center/cover no-repeat #1B365D}}
+.sp-bar{display:none}
+.ch-bg{background:url(/fc/challenges-bg.jpg) right bottom/cover no-repeat #F6F1E6}
+@media (max-width:760px){.ch-bg{background:linear-gradient(rgba(246,241,230,.35),rgba(246,241,230,.6)),url(/fc/challenges-bg.jpg) 80% bottom/cover no-repeat #F6F1E6}}
+#spMenu[hidden]{display:none!important}
 </style>
+</head>
+<body>
+<div style="width: 100%; min-width: 0">
+<!-- Header -->
+<header style="position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,0.96); border-bottom: 1px solid #E3E9F0">
+<div style="max-width: 1200px; margin: 0 auto; padding: 14px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<a href="#top" style="text-decoration: none; display: flex; align-items: center; gap: 12px; color: #1B365D">
+<img src="/fc/logo-lockup-black.png" alt="beau belle." style="height: 40px; width: auto; display: block">
+<span class="nav-link" style="font-size: 13px; font-weight: 700; letter-spacing: 0.08em; padding-left: 14px; border-left: 1px solid #DCE3EB">FC加盟店募集</span>
+</a>
+<nav aria-label="ページ内" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font-size: 14px; font-weight: 500">
+<a class="nav-link" href="#reason" style="text-decoration: none">強み</a>
+<a class="nav-link" href="#profile" style="text-decoration: none">代表紹介</a>
+<a class="nav-link" href="#brands" style="text-decoration: none">出店ブランド</a>
+<a class="nav-link" href="#model" style="text-decoration: none">収益モデル</a>
+<a class="nav-link" href="#terms" style="text-decoration: none">加盟条件</a>
+<a class="nav-link" href="#flow" style="text-decoration: none">開業までの流れ</a>
+<a class="nav-link" href="#faq" style="text-decoration: none">よくある質問</a>
+<a class="nav-link" href="#contact" style="display: flex; align-items: center; gap: 6px; text-decoration: none; background: #07803B; color: #FFFFFF; padding: 10px 18px; font-weight: 700">LINEで相談</a>
+</nav>
+<button type="button" class="sp-only" id="menuBtn" aria-label="メニューを開く" aria-expanded="false" aria-controls="spMenu" style="width: 48px; height: 48px; border: 0; background: #1B365D; color: #FFFFFF; align-items: center; justify-content: center; cursor: pointer; padding: 0">
+<span class="ico-close" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></span>
+<span class="ico-open"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></span>
+</button>
+</div>
+<div id="spMenu" hidden class="sp-only" style="position: absolute; left: 0; right: 0; top: 100%; background: #FFFFFF; border-bottom: 1px solid #E3E9F0; box-shadow: 0 16px 32px rgba(27,54,93,0.12); flex-direction: column; padding: 8px 24px 28px; gap: 20px">
+<nav aria-label="メニュー" style="display: flex; flex-direction: column">
+<a href="#mission" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">ミッション<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+<a href="#reason" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">強み<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+<a href="#brands" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">出店ブランド<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+<a href="#model" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">収益モデル<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+<a href="#terms" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">加盟条件<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+<a href="#flow" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">開業までの流れ<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+<a href="#profile" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">代表紹介<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+<a href="#faq" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 4px; border-bottom: 1px solid #E3E9F0; text-decoration: none; color: #1B365D; font-size: 16px; font-weight: 700; min-height: 24px">よくある質問<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg></a>
+</nav>
+<a href="#contact" style="display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; background: #07803B; color: #FFFFFF; font-weight: 700; font-size: 17px; padding: 16px">LINEで相談する（無料）</a>
+<p style="font-size: 13px; color: #4A5568; text-align: center">メール：<a href="mailto:info@beaubelle-fc.com" lang="en">info@beaubelle-fc.com</a></p>
+</div>
+</header>
+
+<!-- Hero -->
+<section id="top" class="hero-bg" style="color: #FFFFFF; margin: 0 clamp(10px, 1.8vw, 24px); overflow: hidden; margin-top: 12px">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(72px, 10vw, 140px) 24px; min-height: 560px; box-sizing: border-box; display: flex; align-items: center">
+<div class="hero-inner" style="max-width: 620px; min-width: 0; display: flex; flex-direction: column; gap: 26px">
+<img src="/fc/logo-mark-white.png" alt="Beau Belle ロゴ" class="hero-logo" style="height: 64px; width: auto; display: block; align-self: flex-start">
+<p class="hero-badge" style="display: inline-flex; align-self: flex-start; align-items: center; gap: 12px; border: 1px solid rgba(212,175,55,0.8); background: rgba(16,34,61,0.35); padding: 10px 24px; font-size: 22px; font-weight: 700; letter-spacing: 0.06em; line-height: 1.3"><span lang="en" style="font-family: Inter, sans-serif">Beau Belle</span><span style="color: #D4AF37">加盟店募集</span></p>
+<h1 class="hero-h1" style="font-size: clamp(34px, 5vw, 60px); font-weight: 700; line-height: 1.35; letter-spacing: 0.02em">あなたの技術を、<br>長く続く「事業」に。</h1>
+<p class="hero-lead" style="font-size: 18px; line-height: 1.9; color: #E6EDF5">FC Beau Belle整体院は、「整体技術 × ブランド × 経営システム」を融合した、再現性の高い治療院フランチャイズです。現場で培った技術を活かしながら、<strong style="color: #FFFFFF">仕組みで安定した経営を続けられる整体院づくり</strong>を、本部が一緒に支えます。</p>
+<p class="hero-sub" style="font-size: 15px; font-weight: 700; color: #D4AF37">整体院のほか、美容・健康のサロン業態でも出店可能です。</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<a href="#contact" style="display: flex; align-items: center; gap: 8px; text-decoration: none; background: #07803B; color: #FFFFFF; font-weight: 700; font-size: 17px; padding: 10px 10px 10px 28px; gap: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5c0 4.1-4 7.5-9 7.5-1 0-2-.1-2.9-.4L4 20l1.3-3.6C3.9 15 3 13.3 3 11.5 3 7.4 7 4 12 4s9 3.4 9 7.5z"></path></svg>LINEで相談する（無料）<span aria-hidden="true" style="width: 34px; height: 34px; background: #FFFFFF; color: #07803B; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-left: auto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span></a>
+</div>
+<div class="tbs" style="display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 8px"><div class="tb" style="display: flex; align-items: center; gap: 2px"><svg aria-hidden="true" width="26" height="64" viewBox="4 0 26 68" fill="#D4AF37"><ellipse cx="18.0" cy="13.2" rx="3" ry="7" transform="rotate(240 18.0 13.2)"></ellipse><ellipse cx="10.1" cy="20.6" rx="3" ry="7" transform="rotate(214 10.1 20.6)"></ellipse><ellipse cx="6.2" cy="30.7" rx="3" ry="7" transform="rotate(188 6.2 30.7)"></ellipse><ellipse cx="7.2" cy="41.4" rx="3" ry="7" transform="rotate(162 7.2 41.4)"></ellipse><ellipse cx="12.7" cy="50.7" rx="3" ry="7" transform="rotate(136 12.7 50.7)"></ellipse><ellipse cx="21.8" cy="56.6" rx="3" ry="7" transform="rotate(110 21.8 56.6)"></ellipse></svg><div style="text-align: center; line-height: 1.25; min-width: 96px"><p style="font-size: 12px; font-weight: 700; color: #E6EDF5">現場経験</p><p style="font-family: Inter, sans-serif; font-size: 26px; font-weight: 700; color: #FFFFFF">13<span style="font-size: 13px; margin-left: 2px">年以上</span></p></div><svg aria-hidden="true" width="26" height="64" viewBox="30 0 26 68" fill="#D4AF37"><ellipse cx="42.0" cy="13.2" rx="3" ry="7" transform="rotate(-60 42.0 13.2)"></ellipse><ellipse cx="49.9" cy="20.6" rx="3" ry="7" transform="rotate(-34 49.9 20.6)"></ellipse><ellipse cx="53.8" cy="30.7" rx="3" ry="7" transform="rotate(-8 53.8 30.7)"></ellipse><ellipse cx="52.8" cy="41.4" rx="3" ry="7" transform="rotate(18 52.8 41.4)"></ellipse><ellipse cx="47.3" cy="50.7" rx="3" ry="7" transform="rotate(44 47.3 50.7)"></ellipse><ellipse cx="38.2" cy="56.6" rx="3" ry="7" transform="rotate(70 38.2 56.6)"></ellipse></svg></div><div class="tb" style="display: flex; align-items: center; gap: 2px"><svg aria-hidden="true" width="26" height="64" viewBox="4 0 26 68" fill="#D4AF37"><ellipse cx="18.0" cy="13.2" rx="3" ry="7" transform="rotate(240 18.0 13.2)"></ellipse><ellipse cx="10.1" cy="20.6" rx="3" ry="7" transform="rotate(214 10.1 20.6)"></ellipse><ellipse cx="6.2" cy="30.7" rx="3" ry="7" transform="rotate(188 6.2 30.7)"></ellipse><ellipse cx="7.2" cy="41.4" rx="3" ry="7" transform="rotate(162 7.2 41.4)"></ellipse><ellipse cx="12.7" cy="50.7" rx="3" ry="7" transform="rotate(136 12.7 50.7)"></ellipse><ellipse cx="21.8" cy="56.6" rx="3" ry="7" transform="rotate(110 21.8 56.6)"></ellipse></svg><div style="text-align: center; line-height: 1.25; min-width: 96px"><p style="font-size: 12px; font-weight: 700; color: #E6EDF5">運営店舗</p><p style="font-family: Inter, sans-serif; font-size: 26px; font-weight: 700; color: #FFFFFF">9<span style="font-size: 13px; margin-left: 2px">店舗</span></p></div><svg aria-hidden="true" width="26" height="64" viewBox="30 0 26 68" fill="#D4AF37"><ellipse cx="42.0" cy="13.2" rx="3" ry="7" transform="rotate(-60 42.0 13.2)"></ellipse><ellipse cx="49.9" cy="20.6" rx="3" ry="7" transform="rotate(-34 49.9 20.6)"></ellipse><ellipse cx="53.8" cy="30.7" rx="3" ry="7" transform="rotate(-8 53.8 30.7)"></ellipse><ellipse cx="52.8" cy="41.4" rx="3" ry="7" transform="rotate(18 52.8 41.4)"></ellipse><ellipse cx="47.3" cy="50.7" rx="3" ry="7" transform="rotate(44 47.3 50.7)"></ellipse><ellipse cx="38.2" cy="56.6" rx="3" ry="7" transform="rotate(70 38.2 56.6)"></ellipse></svg></div><div class="tb" style="display: flex; align-items: center; gap: 2px"><svg aria-hidden="true" width="26" height="64" viewBox="4 0 26 68" fill="#D4AF37"><ellipse cx="18.0" cy="13.2" rx="3" ry="7" transform="rotate(240 18.0 13.2)"></ellipse><ellipse cx="10.1" cy="20.6" rx="3" ry="7" transform="rotate(214 10.1 20.6)"></ellipse><ellipse cx="6.2" cy="30.7" rx="3" ry="7" transform="rotate(188 6.2 30.7)"></ellipse><ellipse cx="7.2" cy="41.4" rx="3" ry="7" transform="rotate(162 7.2 41.4)"></ellipse><ellipse cx="12.7" cy="50.7" rx="3" ry="7" transform="rotate(136 12.7 50.7)"></ellipse><ellipse cx="21.8" cy="56.6" rx="3" ry="7" transform="rotate(110 21.8 56.6)"></ellipse></svg><div style="text-align: center; line-height: 1.25; min-width: 96px"><p style="font-size: 12px; font-weight: 700; color: #E6EDF5">出店ブランド</p><p style="font-family: Inter, sans-serif; font-size: 26px; font-weight: 700; color: #FFFFFF">3<span style="font-size: 13px; margin-left: 2px">業態</span></p></div><svg aria-hidden="true" width="26" height="64" viewBox="30 0 26 68" fill="#D4AF37"><ellipse cx="42.0" cy="13.2" rx="3" ry="7" transform="rotate(-60 42.0 13.2)"></ellipse><ellipse cx="49.9" cy="20.6" rx="3" ry="7" transform="rotate(-34 49.9 20.6)"></ellipse><ellipse cx="53.8" cy="30.7" rx="3" ry="7" transform="rotate(-8 53.8 30.7)"></ellipse><ellipse cx="52.8" cy="41.4" rx="3" ry="7" transform="rotate(18 52.8 41.4)"></ellipse><ellipse cx="47.3" cy="50.7" rx="3" ry="7" transform="rotate(44 47.3 50.7)"></ellipse><ellipse cx="38.2" cy="56.6" rx="3" ry="7" transform="rotate(70 38.2 56.6)"></ellipse></svg></div></div>
+</div>
+</div>
+</section>
+
+<!-- Mission -->
+<section id="mission" style="background: #FFFFFF; margin: 0 clamp(10px, 1.8vw, 24px); overflow: hidden; margin-top: 24px; position: relative">
+<div class="m-lines" aria-hidden="true"><div class="m-line"></div><div class="m-line"></div><div class="m-line"></div></div>
+<div style="position: relative; z-index: 1; max-width: 880px; margin: 0 auto; padding: clamp(72px, 9vw, 128px) 24px; display: flex; flex-direction: column; gap: 32px; align-items: center; text-align: center">
+<div style="display: flex; flex-direction: column; gap: 8px; align-items: center">
+<img src="/fc/logo-mark-navy.png" alt="" style="height: 72px; width: auto; display: block; margin-bottom: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Mission</p>
+<p style="font-size: 16px; font-weight: 700; color: #1B365D">Beau Belleが目指すもの</p>
+</div>
+<h2 style="font-size: clamp(30px, 4.6vw, 52px); font-weight: 700; line-height: 1.4; color: #1B365D">『誰でも変われる』ことを<br>証明する。</h2>
+<div style="width: 48px; height: 2px; background: #D4AF37"></div>
+<div style="display: flex; flex-direction: column; gap: 18px; font-size: 17px; line-height: 2.1; color: #1A2433">
+<p>私たちは、一人ひとりが持つ「変わりたい」という想いに寄り添い、<br>身体と心の両面から健康と美しさをサポートします。</p>
+<p>年齢やこれまでの経験、身体の状態に関係なく、<br>人はいつからでも変わることができる。</p>
+<p>身体の不調を改善するだけでなく、自分自身の変化を実感し、<br>自信を持って毎日を過ごせるように。</p>
+<p>Beau Belleは、一人ひとりの可能性を信じ、<br><strong class="mk" style="color: #1B365D">健康で美しく、自分らしく輝ける未来</strong>をともにつくります。</p>
+</div>
+</div>
+</section>
+
+<!-- Market -->
+<section class="wn-bg" style="margin: 24px clamp(10px, 1.8vw, 24px) 0">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Why now</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">なぜ今、整体院なのか</h2>
+<p style="font-size: 16px; color: #4A5568; max-width: 42em">体のケアは「不調が出てから」から「日々整えるもの」へ。整体院が地域で果たせる役割は、これからさらに広がっていきます。</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 32px 48px">
+<article style="border-top: 2px solid #1B365D; padding-top: 24px; display: flex; flex-direction: column; gap: 14px"><h3 style="font-size: 19px; font-weight: 700; color: #1B365D; line-height: 1.55">慢性的な不調に悩む人の、身近な相談先として</h3><p style="font-size: 15px; color: #4A5568; line-height: 1.9">肩こりや腰痛など、長く続く体の悩みを抱える方は少なくありません。根本から向き合える整体院は、地域に欠かせない存在です。</p></article>
+<article style="border-top: 2px solid #1B365D; padding-top: 24px; display: flex; flex-direction: column; gap: 14px"><h3 style="font-size: 19px; font-weight: 700; color: #1B365D; line-height: 1.55">「予防」と「継続ケア」への関心の高まり</h3><p style="font-size: 15px; color: #4A5568; line-height: 1.9">健康への意識が高まり、不調を繰り返さないための定期的なケアを選ぶ方が増えています。継続的に通っていただける院づくりが鍵です。</p></article>
+<article style="border-top: 2px solid #1B365D; padding-top: 24px; display: flex; flex-direction: column; gap: 14px"><h3 style="font-size: 19px; font-weight: 700; color: #1B365D; line-height: 1.55">「信頼できる院」が選ばれる時代へ</h3><p style="font-size: 15px; color: #4A5568; line-height: 1.9">整体院が増えるなか、お客様は技術・接客・ブランドを含めた総合的な安心感で院を選ぶようになっています。</p></article>
+</div>
+</div>
+</section>
+
+<!-- Problems -->
+<section class="ch-bg" style="margin: 24px clamp(10px, 1.8vw, 24px) 0">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Challenges</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">整体院経営で、多くの方がぶつかる壁</h2>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; background: #FFFFFF; border: 1px solid #DCE3EB">
+<ul style="flex: 3 1 420px; min-width: 0; margin: 0; padding: 8px clamp(24px, 4vw, 48px) 16px; list-style: none; border-top: 0">
+<li style="display: flex; align-items: center; gap: 18px; padding: 22px 0; border-bottom: 1px solid #DCE3EB"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1B365D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"></circle><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"></path><path d="M16 5a3 3 0 0 1 0 6"></path><path d="M21 20c0-2.6-1.6-4.8-4-5.6"></path></svg><span style="font-size: clamp(18px, 2vw, 22px); font-weight: 700; color: #1A2433">集客が安定しない</span></li>
+<li style="display: flex; align-items: center; gap: 18px; padding: 22px 0; border-bottom: 1px solid #DCE3EB"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1B365D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8L3 12z"></path><circle cx="7.5" cy="7.5" r="1.5"></circle></svg><span style="font-size: clamp(18px, 2vw, 22px); font-weight: 700; color: #1A2433">施術の価値が価格に反映されない</span></li>
+<li style="display: flex; align-items: center; gap: 18px; padding: 22px 0; border-bottom: 1px solid #DCE3EB"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1B365D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"></path></svg><span style="font-size: clamp(18px, 2vw, 22px); font-weight: 700; color: #1A2433">院長ひとりに負担が集中する</span></li>
+</ul>
+<div style="flex: 2 1 300px; min-width: 0; background: #1B365D; color: #FFFFFF; padding: clamp(28px, 4vw, 48px); display: flex; flex-direction: column; justify-content: center; gap: 16px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: 13px; font-weight: 700; letter-spacing: 0.2em; color: #D4AF37">ANSWER</p>
+<p style="font-size: clamp(20px, 2.2vw, 26px); font-weight: 700; line-height: 1.6">Beau Belle 整体院は、<br>これらの課題に「仕組み」で<br>向き合っています。</p>
+</div>
+</div>
+</div>
+</section>
+
+<!-- Reasons -->
+<section id="reason">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Strengths</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">Beau Belleの5つの強み</h2>
+<p style="font-size: 16px; color: #4A5568; max-width: 42em">5つの強みを組み合わせることで、ひとりの技術に頼る整体院ではなく、<strong class="mk" style="color: #1B365D">「仕組みで続いていく整体院」</strong>をつくり、長く安定した経営を目指します。</p>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DCE3EB; border-top: 3px solid #1B365D">
+<div style="display: flex; flex-wrap: wrap; gap: 16px 36px; align-items: center; padding: 32px clamp(20px, 3vw, 40px); border-bottom: 1px solid #DCE3EB">
+<div style="flex: 0 0 72px; display: flex; flex-direction: column; gap: 2px"><span lang="en" style="font-family: Inter, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #8C6D12">POINT</span><span lang="en" style="font-family: Inter, sans-serif; font-size: 44px; font-weight: 300; line-height: 1; color: #1B365D">01</span></div>
+<div style="flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 10px"><h3 style="font-size: 22px; font-weight: 700; color: #1B365D; line-height: 1.4">集客設計</h3><p style="align-self: flex-start; font-size: 14px; font-weight: 700; color: #1B365D; background: #F5E8B5; padding: 4px 12px">開業直後から計画的に集客</p></div>
+<p style="flex: 1.4 1 320px; min-width: 0; font-size: 16px; color: #4A5568; line-height: 1.95">集客を「運」ではなく「設計」で。本部が設計した仕組みで、開業直後から計画的にお客様との接点をつくります。</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 36px; align-items: center; padding: 32px clamp(20px, 3vw, 40px); border-bottom: 1px solid #DCE3EB">
+<div style="flex: 0 0 72px; display: flex; flex-direction: column; gap: 2px"><span lang="en" style="font-family: Inter, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #8C6D12">POINT</span><span lang="en" style="font-family: Inter, sans-serif; font-size: 44px; font-weight: 300; line-height: 1; color: #1B365D">02</span></div>
+<div style="flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 10px"><h3 style="font-size: 22px; font-weight: 700; color: #1B365D; line-height: 1.4">価値に見合う単価</h3><p style="align-self: flex-start; font-size: 14px; font-weight: 700; color: #1B365D; background: #F5E8B5; padding: 4px 12px">客単価 8,000〜12,000円</p></div>
+<p style="flex: 1.4 1 320px; min-width: 0; font-size: 16px; color: #4A5568; line-height: 1.95">価格競争に頼らず、施術の価値がきちんと伝わるブランドとサービスを設計しています。</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 36px; align-items: center; padding: 32px clamp(20px, 3vw, 40px); border-bottom: 1px solid #DCE3EB">
+<div style="flex: 0 0 72px; display: flex; flex-direction: column; gap: 2px"><span lang="en" style="font-family: Inter, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #8C6D12">POINT</span><span lang="en" style="font-family: Inter, sans-serif; font-size: 44px; font-weight: 300; line-height: 1; color: #1B365D">03</span></div>
+<div style="flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 10px"><h3 style="font-size: 22px; font-weight: 700; color: #1B365D; line-height: 1.4">継続型の売上基盤</h3><p style="align-self: flex-start; font-size: 14px; font-weight: 700; color: #1B365D; background: #F5E8B5; padding: 4px 12px">回数券・継続プラン</p></div>
+<p style="flex: 1.4 1 320px; min-width: 0; font-size: 16px; color: #4A5568; line-height: 1.95">お客様の改善に寄り添いながら、毎月の売上の見通しを立てやすいストック型の経営に。</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 36px; align-items: center; padding: 32px clamp(20px, 3vw, 40px); border-bottom: 1px solid #DCE3EB">
+<div style="flex: 0 0 72px; display: flex; flex-direction: column; gap: 2px"><span lang="en" style="font-family: Inter, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #8C6D12">POINT</span><span lang="en" style="font-family: Inter, sans-serif; font-size: 44px; font-weight: 300; line-height: 1; color: #1B365D">04</span></div>
+<div style="flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 10px"><h3 style="font-size: 22px; font-weight: 700; color: #1B365D; line-height: 1.4">教育・運営システム</h3><p style="align-self: flex-start; font-size: 14px; font-weight: 700; color: #1B365D; background: #F5E8B5; padding: 4px 12px">研修＋運営マニュアル</p></div>
+<p style="flex: 1.4 1 320px; min-width: 0; font-size: 16px; color: #4A5568; line-height: 1.95">スタッフが変わっても品質を保てる院に。院長が現場に立ち続けなくても回る運営を目指せます。</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px 36px; align-items: center; padding: 32px clamp(20px, 3vw, 40px); border-bottom: 1px solid #DCE3EB">
+<div style="flex: 0 0 72px; display: flex; flex-direction: column; gap: 2px"><span lang="en" style="font-family: Inter, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: #8C6D12">POINT</span><span lang="en" style="font-family: Inter, sans-serif; font-size: 44px; font-weight: 300; line-height: 1; color: #1B365D">05</span></div>
+<div style="flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 10px"><h3 style="font-size: 22px; font-weight: 700; color: #1B365D; line-height: 1.4">シンプルな収益構造</h3><p style="align-self: flex-start; font-size: 14px; font-weight: 700; color: #1B365D; background: #F5E8B5; padding: 4px 12px">原価ほぼゼロ・在庫なし</p></div>
+<p style="flex: 1.4 1 320px; min-width: 0; font-size: 16px; color: #4A5568; line-height: 1.95">施術が中心のため原価はほぼかからず、在庫を抱える必要もありません。固定費を抑えた経営が可能です。</p>
+</div>
+</div>
+<p style="font-size: 18px; line-height: 1.9">だからこそ、<strong class="mk" style="color: #1B365D">都市部だけでなく地方でも、安定した経営を目指せるモデル</strong>になっています。</p>
+</div>
+</section>
+<!-- Brands -->
+<section id="brands" style="background: #1B365D; color: #FFFFFF; margin: 0 clamp(10px, 1.8vw, 24px); overflow: hidden">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #FFFFFF; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Brands</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45">ひとつのブランドから、広がる出店スタイル</h2>
+<p style="font-size: 16px; color: #D4DEEB; max-width: 42em">Beau Belleでは、整体院のほか、美容・健康のサロン業態での出店も可能です。共通の経営システムを活かし、あなたの経験や地域に合った形をお選びいただけます。</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1px; background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.18)">
+<div style="background: #1B365D; padding: clamp(28px, 3vw, 40px); display: flex; flex-direction: column; gap: 14px"><p style="font-size: 13px; font-weight: 700; color: #D4AF37; letter-spacing: 0.1em">整体</p><h3 style="font-size: 24px; font-weight: 700; line-height: 1.4"><span lang="en">Beau Belle 整体院</span><span style="font-size: 14px; font-weight: 500; color: #D4DEEB"></span></h3><p style="font-size: 15px; color: #D4DEEB; flex: 1">体の不調に根本から向き合う、ブランドの中心となる整体院です。</p><p style="font-size: 14px; color: #FFFFFF; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.18)">こんな方に：施術経験を活かして独立したい方</p></div>
+<div style="background: #1B365D; padding: clamp(28px, 3vw, 40px); display: flex; flex-direction: column; gap: 14px"><p style="font-size: 13px; font-weight: 700; color: #D4AF37; letter-spacing: 0.1em">美容</p><h3 style="font-size: 24px; font-weight: 700; line-height: 1.4"><span lang="en">KOGAO LABO</span><span style="font-size: 14px; font-weight: 500; color: #D4DEEB"> by Beau Belle</span></h3><p style="font-size: 15px; color: #D4DEEB; flex: 1">小顔・美容に特化したエステサロンです。</p><p style="font-size: 14px; color: #FFFFFF; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.18)">こんな方に：美容分野でサロンを開きたい方</p></div>
+<div style="background: #1B365D; padding: clamp(28px, 3vw, 40px); display: flex; flex-direction: column; gap: 14px"><p style="font-size: 13px; font-weight: 700; color: #D4AF37; letter-spacing: 0.1em">健康</p><h3 style="font-size: 24px; font-weight: 700; line-height: 1.4"><span lang="en">Pilates retreat</span><span style="font-size: 14px; font-weight: 500; color: #D4DEEB"> by Beau Belle</span></h3><p style="font-size: 15px; color: #D4DEEB; flex: 1">ピラティスで、心と体を整える健康サロンです。</p><p style="font-size: 14px; color: #FFFFFF; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.18)">こんな方に：健康・ボディメイク分野で開業したい方</p></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 32px 40px">
+<div style="display: flex; gap: 16px; align-items: flex-start"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l10 5-10 5L2 7l10-5z"></path><path d="M2 12l10 5 10-5"></path><path d="M2 17l10 5 10-5"></path></svg><div style="display: flex; flex-direction: column; gap: 6px"><p style="font-size: 17px; font-weight: 700">仕組みは共通</p><p style="font-size: 14px; color: #D4DEEB">集客設計・教育・数値管理など、本部のノウハウをどの業態でも活用できます。</p></div></div>
+<div style="display: flex; gap: 16px; align-items: flex-start"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><div style="display: flex; flex-direction: column; gap: 6px"><p style="font-size: 17px; font-weight: 700">経験や地域に合わせて選べる</p><p style="font-size: 14px; color: #D4DEEB">これまでのご経験や出店エリアの客層に合わせて、最適な業態をご提案します。</p></div></div>
+<div style="display: flex; gap: 16px; align-items: flex-start"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"></path><path d="M14 7h7v7"></path></svg><div style="display: flex; flex-direction: column; gap: 6px"><p style="font-size: 17px; font-weight: 700">将来の展開にもつながる</p><p style="font-size: 14px; color: #D4DEEB">1店舗目は整体院、2店舗目は美容サロンなど、複数業態での成長も描けます。</p></div></div>
+</div>
+<p style="font-size: 13px; color: #B8C6D8">※加盟条件・収支モデルは業態ごとに異なります。詳しくは説明会・個別相談にてご案内します。</p>
+</div>
+</section>
+
+<!-- Business model + PL -->
+<section id="model">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-wrap: wrap; gap: 48px">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Business model</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">ビジネスモデルの特徴</h2>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border-top: 2px solid #1B365D">
+<li style="padding: 18px 0; border-bottom: 1px solid #DCE3EB; font-size: 17px"><span style="font-size: 13px; color: #4A5568; display: block">客単価</span><strong style="font-size: 20px">8,000〜12,000円</strong></li>
+<li style="padding: 18px 0; border-bottom: 1px solid #DCE3EB; font-size: 17px; font-weight: 700">リピートを大切にするストック型モデル</li>
+<li style="padding: 18px 0; border-bottom: 1px solid #DCE3EB; font-size: 17px; font-weight: 700">院長が現場に立ち続けなくても回る運営設計</li>
+</ul>
+<p style="font-size: 17px; line-height: 1.9">ひとつの整体院としてだけでなく、<strong class="mk" style="color: #1B365D">“地域で長く愛され、続いていく店舗事業”</strong>として設計しています。</p>
+</div>
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Model case</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">収支モデル（一例）</h2>
+<div style="background: #1B365D; color: #FFFFFF; padding: 32px; display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 16px 0; border-bottom: 1px solid rgba(255,255,255,0.18)"><span style="font-size: 16px; color: #D4DEEB">月商</span><span style="font-family: Inter, sans-serif; font-weight: 700; font-size: 30px">約300<span style="font-size: 16px; margin-left: 2px">万円</span></span></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 16px 0; border-bottom: 1px solid rgba(255,255,255,0.18)"><span style="font-size: 16px; color: #D4DEEB">営業利益</span><span style="font-family: Inter, sans-serif; font-weight: 700; font-size: 30px">約130<span style="font-size: 16px; margin-left: 2px">万円前後</span></span></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 16px 0"><span style="font-size: 16px; color: #D4DEEB">利益率</span><span style="font-family: Inter, sans-serif; font-weight: 700; font-size: 30px; color: #D4AF37">約45<span style="font-size: 16px; margin-left: 2px">％</span></span></div>
+</div>
+<p style="font-size: 13px; color: #4A5568">※上記は一例であり、収益を保証するものではありません。立地・運営状況により変動します。開業前には本部が個別の収支計画を一緒に作成します。</p>
+</div>
+</div>
+</section>
+
+<!-- Terms + Initial cost -->
+<section id="terms">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Terms</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">加盟条件・開業資金の目安</h2>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 32px">
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<h3 style="font-size: 20px; font-weight: 700; color: #1B365D">フランチャイズ条件</h3>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 16px">
+<tbody>
+<tr style="border-top: 1px solid #DCE3EB; border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 18px 20px; background: #EDF2F7; width: 38%; font-weight: 700; color: #1B365D">加盟金</th><td style="padding: 18px 20px; font-weight: 700; font-size: 18px">200万円</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 18px 20px; background: #EDF2F7; font-weight: 700; color: #1B365D">研修費</th><td style="padding: 18px 20px; font-weight: 700; font-size: 18px">100万円</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 18px 20px; background: #EDF2F7; font-weight: 700; color: #1B365D">ロイヤリティ</th><td style="padding: 18px 20px; font-weight: 700; font-size: 18px">売上の6％</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 18px 20px; background: #EDF2F7; font-weight: 700; color: #1B365D">契約期間</th><td style="padding: 18px 20px; font-weight: 700; font-size: 18px">5年（更新可）</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 18px 20px; background: #EDF2F7; font-weight: 700; color: #1B365D">展開可能エリア</th><td style="padding: 18px 20px; font-weight: 700; font-size: 18px">全国</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<h3 style="font-size: 20px; font-weight: 700; color: #1B365D">開業資金の目安（内訳例）</h3>
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 16px">
+<tbody>
+<tr style="border-top: 1px solid #DCE3EB; border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 14px 20px; font-weight: 500; width: 58%">加盟金・研修費</th><td style="padding: 14px 20px; text-align: right; font-weight: 700">300万円</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 14px 20px; font-weight: 500">物件取得費</th><td style="padding: 14px 20px; text-align: right; font-weight: 700">[金額]</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 14px 20px; font-weight: 500">内外装工事費</th><td style="padding: 14px 20px; text-align: right; font-weight: 700">[金額]</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 14px 20px; font-weight: 500">施術ベッド・機器・備品</th><td style="padding: 14px 20px; text-align: right; font-weight: 700">[金額]</td></tr>
+<tr style="border-bottom: 1px solid #DCE3EB"><th scope="row" style="text-align: left; padding: 14px 20px; font-weight: 500">開業時の広告・販促費</th><td style="padding: 14px 20px; text-align: right; font-weight: 700">[金額]</td></tr>
+<tr style="border-bottom: 2px solid #1B365D; background: #FFFFFF"><th scope="row" style="text-align: left; padding: 16px 20px; font-weight: 700; color: #1B365D">合計目安</th><td style="padding: 16px 20px; text-align: right; font-weight: 700; font-size: 18px; color: #1B365D">[合計金額]</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+<p style="font-size: 14px; color: #4A5568; text-align: center">※物件の広さ・立地により変動します。詳細は説明会・個別相談にてご案内します。</p>
+</div>
+</section>
+
+<!-- Mid CTA -->
+<section style="background: #1B365D; color: #FFFFFF; margin: 0 clamp(10px, 1.8vw, 24px); overflow: hidden">
+<div style="max-width: 1000px; margin: 0 auto; padding: 48px 24px; display: flex; flex-wrap: wrap; gap: 20px 32px; align-items: center; justify-content: space-between">
+<div style="flex: 999 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 6px"><p style="font-size: clamp(20px, 2.4vw, 26px); font-weight: 700">開業資金や収支について、詳しく知りたい方へ</p><p style="font-size: 15px; color: #D4DEEB">あなたの状況に合わせて、本部スタッフが個別にご案内します。</p></div>
+<a href="#contact" style="flex: 0 0 auto; display: flex; align-items: center; gap: 8px; text-decoration: none; background: #07803B; color: #FFFFFF; font-weight: 700; font-size: 17px; padding: 10px 10px 10px 30px; gap: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5c0 4.1-4 7.5-9 7.5-1 0-2-.1-2.9-.4L4 20l1.3-3.6C3.9 15 3 13.3 3 11.5 3 7.4 7 4 12 4s9 3.4 9 7.5z"></path></svg>LINEで相談する<span aria-hidden="true" style="width: 34px; height: 34px; background: #FFFFFF; color: #07803B; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-left: auto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span></a>
+</div>
+</section>
+
+<!-- Support -->
+<section id="support">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Support</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">開業前も開業後も、本部が伴走します</h2>
+<p style="font-size: 16px; color: #4A5568; max-width: 42em">はじめての独立でも、ひとりで抱え込まずに進められる体制を整えています。</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 24px">
+<div style="flex: 1 1 340px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE3EB"><h3 style="background: #1B365D; color: #FFFFFF; font-size: 18px; font-weight: 700; padding: 16px 28px">開業前サポート</h3><ul style="margin: 0; padding: 8px 28px 20px; list-style: none">
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>物件選定・立地アドバイス</li>
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>内装・導線設計</li>
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>採用設計</li>
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>集客・マーケティング設計</li>
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>収支計画作成</li>
+</ul></div>
+<div style="flex: 1 1 340px; min-width: 0; background: #FFFFFF; border: 1px solid #DCE3EB"><h3 style="background: #1B365D; color: #FFFFFF; font-size: 18px; font-weight: 700; padding: 16px 28px">開業後サポート</h3><ul style="margin: 0; padding: 8px 28px 20px; list-style: none">
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>技術研修・教育システム</li>
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>経営・数値管理サポート</li>
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>マネジメント研修</li>
+<li style="display: flex; gap: 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid #DCE3EB; font-size: 16px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>集客・ブランディング支援</li>
+</ul></div>
+</div>
+</div>
+</section>
+
+<!-- Flow -->
+<section id="flow">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Flow</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">開業までの流れ</h2>
+<p style="font-size: 16px; color: #4A5568; max-width: 42em">お問い合わせから開業まで、目安は約[○]ヶ月です。</p>
+</div>
+<ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 40px 0">
+<li style="position: relative; padding: 32px 20px 0 0; border-top: 2px solid #1B365D; display: flex; flex-direction: column; gap: 8px"><span aria-hidden="true" style="position: absolute; top: -7px; left: 0; width: 12px; height: 12px; background: #1B365D"></span><span lang="en" style="font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; color: #8C6D12">STEP 1</span><p style="font-size: 17px; font-weight: 700; color: #1B365D">お問い合わせ</p><p style="font-size: 14px; color: #4A5568">LINEまたはメールでお気軽にご連絡ください。</p></li>
+<li style="position: relative; padding: 32px 20px 0 0; border-top: 2px solid #1B365D; display: flex; flex-direction: column; gap: 8px"><span aria-hidden="true" style="position: absolute; top: -7px; left: 0; width: 12px; height: 12px; background: #1B365D"></span><span lang="en" style="font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; color: #8C6D12">STEP 2</span><p style="font-size: 17px; font-weight: 700; color: #1B365D">説明会・個別相談</p><p style="font-size: 14px; color: #4A5568">事業の仕組みや収支モデルを詳しくご説明します。</p></li>
+<li style="position: relative; padding: 32px 20px 0 0; border-top: 2px solid #1B365D; display: flex; flex-direction: column; gap: 8px"><span aria-hidden="true" style="position: absolute; top: -7px; left: 0; width: 12px; height: 12px; background: #1B365D"></span><span lang="en" style="font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; color: #8C6D12">STEP 3</span><p style="font-size: 17px; font-weight: 700; color: #1B365D">店舗見学</p><p style="font-size: 14px; color: #4A5568">実際の院で、運営の様子をご覧いただけます。</p></li>
+<li style="position: relative; padding: 32px 20px 0 0; border-top: 2px solid #1B365D; display: flex; flex-direction: column; gap: 8px"><span aria-hidden="true" style="position: absolute; top: -7px; left: 0; width: 12px; height: 12px; background: #1B365D"></span><span lang="en" style="font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; color: #8C6D12">STEP 4</span><p style="font-size: 17px; font-weight: 700; color: #1B365D">加盟申込・審査</p><p style="font-size: 14px; color: #4A5568">お申し込み後、本部にて審査を行います。</p></li>
+<li style="position: relative; padding: 32px 20px 0 0; border-top: 2px solid #1B365D; display: flex; flex-direction: column; gap: 8px"><span aria-hidden="true" style="position: absolute; top: -7px; left: 0; width: 12px; height: 12px; background: #1B365D"></span><span lang="en" style="font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; color: #8C6D12">STEP 5</span><p style="font-size: 17px; font-weight: 700; color: #1B365D">物件選定・契約</p><p style="font-size: 14px; color: #4A5568">立地と収支計画を一緒に検討し、FC契約を締結します。</p></li>
+<li style="position: relative; padding: 32px 20px 0 0; border-top: 2px solid #1B365D; display: flex; flex-direction: column; gap: 8px"><span aria-hidden="true" style="position: absolute; top: -7px; left: 0; width: 12px; height: 12px; background: #1B365D"></span><span lang="en" style="font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; color: #8C6D12">STEP 6</span><p style="font-size: 17px; font-weight: 700; color: #1B365D">研修・開業準備</p><p style="font-size: 14px; color: #4A5568">技術・運営の研修と、内装・採用・集客の準備を進めます。</p></li>
+<li style="position: relative; padding: 32px 20px 0 0; border-top: 2px solid #D4AF37; display: flex; flex-direction: column; gap: 8px"><span aria-hidden="true" style="position: absolute; top: -7px; left: 0; width: 12px; height: 12px; background: #D4AF37"></span><span lang="en" style="font-family: Inter, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; color: #8C6D12">STEP 7</span><p style="font-size: 17px; font-weight: 700; color: #1B365D">グランドオープン</p><p style="font-size: 14px; color: #4A5568">開業後も、経営・集客を継続してサポートします。</p></li>
+</ol>
+</div>
+</section>
+
+<!-- Target -->
+<section>
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>For you</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">こんな方におすすめです</h2>
+</div>
+<ul style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 56px; border-top: 1px dashed #C8D2DE">
+<li style="display: flex; gap: 14px; align-items: center; padding: 22px 0; border-bottom: 1px dashed #C8D2DE; font-size: clamp(17px, 1.8vw, 20px); font-weight: 700; color: #1A2433"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>独立・開業を考えている施術家の方</li>
+<li style="display: flex; gap: 14px; align-items: center; padding: 22px 0; border-bottom: 1px dashed #C8D2DE; font-size: clamp(17px, 1.8vw, 20px); font-weight: 700; color: #1A2433"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>今の院の経営をもっと安定させたい方</li>
+<li style="display: flex; gap: 14px; align-items: center; padding: 22px 0; border-bottom: 1px dashed #C8D2DE; font-size: clamp(17px, 1.8vw, 20px); font-weight: 700; color: #1A2433"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>施術者から経営者へステージを上げたい方</li>
+<li style="display: flex; gap: 14px; align-items: center; padding: 22px 0; border-bottom: 1px dashed #C8D2DE; font-size: clamp(17px, 1.8vw, 20px); font-weight: 700; color: #1A2433"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="square"><path d="M4 12l5 5L20 6"></path></svg>将来的に多店舗展開を目指したい方</li>
+</ul>
+</div>
+</section>
+
+<!-- Owner voice -->
+<section>
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Voice</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">オーナーの声</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 48px 64px">
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 18px; padding-top: 8px"><span aria-hidden="true" style="font-family: Georgia, serif; font-size: 72px; line-height: 0.6; color: #D4AF37; height: 36px">“</span><blockquote style="margin: 0; display: flex; flex-direction: column; gap: 10px"><p style="font-size: 20px; font-weight: 700; color: #1B365D; line-height: 1.6">[オーナーのひとことを入れます]</p><p style="font-size: 15px; color: #4A5568; line-height: 1.9">[加盟の決め手、開業後の変化、本部サポートの感想などを掲載します]</p></blockquote><figcaption style="display: flex; align-items: center; gap: 14px; padding-top: 18px; border-top: 1px solid #DCE3EB"><span role="img" aria-label="オーナー写真の配置場所" style="width: 56px; height: 56px; background: #E3E9F0; flex: 0 0 auto"></span><span style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 700">[オーナー名] 様</span><span style="font-size: 13px; color: #4A5568">[院名]／[開業年]年開業</span></span></figcaption></figure>
+<figure style="margin: 0; display: flex; flex-direction: column; gap: 18px; padding-top: 8px"><span aria-hidden="true" style="font-family: Georgia, serif; font-size: 72px; line-height: 0.6; color: #D4AF37; height: 36px">“</span><blockquote style="margin: 0; display: flex; flex-direction: column; gap: 10px"><p style="font-size: 20px; font-weight: 700; color: #1B365D; line-height: 1.6">[オーナーのひとことを入れます]</p><p style="font-size: 15px; color: #4A5568; line-height: 1.9">[加盟の決め手、開業後の変化、本部サポートの感想などを掲載します]</p></blockquote><figcaption style="display: flex; align-items: center; gap: 14px; padding-top: 18px; border-top: 1px solid #DCE3EB"><span role="img" aria-label="オーナー写真の配置場所" style="width: 56px; height: 56px; background: #E3E9F0; flex: 0 0 auto"></span><span style="display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 700">[オーナー名] 様</span><span style="font-size: 13px; color: #4A5568">[院名]／[開業年]年開業</span></span></figcaption></figure>
+</div>
+</div>
+</section>
+
+<!-- Message + Profile -->
+<section id="profile" style="background: #1B365D; color: #FFFFFF; margin: 0 clamp(10px, 1.8vw, 24px); overflow: hidden">
+<div style="max-width: 1200px; margin: 0 auto; padding: clamp(64px, 8vw, 112px) 24px; display: flex; flex-direction: column; gap: 56px">
+<div style="display: flex; flex-direction: column; gap: 20px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #FFFFFF; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Message</p>
+<p style="font-size: 17px; line-height: 2; color: #D4DEEB">Beau Belle 整体院は、<br>「整体院を作りたい人」のためだけのフランチャイズではありません。</p>
+<h2 style="font-size: clamp(28px, 3.8vw, 44px); font-weight: 700; line-height: 1.45">「事業を作り、育てていきたい人」<br>のためのフランチャイズです。</h2>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start">
+<div style="flex: 1 1 300px; max-width: 420px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+<img src="/fc/ito.jpg" alt="代表取締役 伊藤彰彦の写真" style="width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: 50% 40%; display: block">
+<p style="font-size: 13px; color: #B8C6D8">株式会社Beau Belle 代表取締役</p>
+<p style="font-size: 26px; font-weight: 700; line-height: 1.3">伊藤 彰彦<span style="font-size: 14px; font-weight: 500; color: #B8C6D8; margin-left: 10px">（いとう あきひこ）</span></p>
+</div>
+<div style="flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 28px">
+<p style="font-size: 17px; line-height: 2.1">私たちが大切にしているのは、オーナーの皆さまが無理なく、長く院を続けていけること。現場で積み重ねてきた経験と仕組みのすべてを、加盟店の皆さまと共有していきます。</p>
+<div style="border-top: 1px solid rgba(255,255,255,0.18); padding-top: 28px; display: flex; flex-direction: column; gap: 18px">
+<h3 style="font-size: 14px; font-weight: 700; letter-spacing: 0.12em; color: #D4AF37">代表経歴</h3>
+<div style="display: flex; flex-direction: column; gap: 14px; font-size: 15px; line-height: 1.95; color: #E6EDF5">
+<p>28歳で「かまた鍼灸整骨院」を開業。施術家として現場に立ちながら、経営者としての歩みをスタートする。</p>
+<p>現在は福島市・郡山市・伊達市を中心に、整骨院5店舗、プライベートジム3店舗、美容整体エステ1店舗の計9店舗を運営。13年以上にわたる現場と経営の経験から、集客・教育・数値管理を仕組み化し、机上の空論ではない「実証済みの経営モデル」をつくり上げてきた。</p>
+<p>店舗運営にとどまらず、子どもの運動教室「BSA」の開校、サッカークラブ「FC Beau Belle」代表（2025年 全国大会出場）、店舗設計・リフォームを手がける「Beau Belle design labo」、人材紹介「Beau Belle human bridge」、個人コーチング・コミュニティ「Vision base」など、地域に根ざした事業を幅広く展開。</p>
+<p>人事評価制度やビジョンマップの作成など、経営者を支えるコンサルティングも行っている。</p>
+</div>
+<p style="font-size: 14px; color: #D4DEEB; line-height: 2"><span style="font-weight: 700; color: #FFFFFF; margin-right: 8px">手がける事業</span>整骨院・治療院　／　プライベートジム　／　美容整体エステ　／　子どもの運動教室 BSA　／　サッカークラブ FC Beau Belle　／　Beau Belle design labo（店舗設計・リフォーム）　／　Beau Belle human bridge（人材紹介）　／　Vision base（個人コーチング・コミュニティ）　／　コンサルティング</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 0; margin-left: -24px"><div style="padding: 4px 24px; border-left: 1px solid rgba(255,255,255,0.18)"><p style="font-size: 13px; color: #B8C6D8">開業からの経験</p><p style="font-weight: 700; font-size: 28px; line-height: 1.4">13年以上</p></div><div style="padding: 4px 24px; border-left: 1px solid rgba(255,255,255,0.18)"><p style="font-size: 13px; color: #B8C6D8">運営店舗数</p><p style="font-weight: 700; font-size: 28px; line-height: 1.4">9店舗</p></div><div style="padding: 4px 24px; border-left: 1px solid rgba(255,255,255,0.18)"><p style="font-size: 13px; color: #B8C6D8">展開エリア</p><p style="font-weight: 700; font-size: 22px; line-height: 1.4">福島市・郡山市・伊達市</p></div></div>
+</div>
+</div>
+<div style="border-top: 1px solid rgba(255,255,255,0.18); padding-top: 32px; display: flex; flex-wrap: wrap; gap: 16px 48px">
+<p style="flex: 0 0 auto; font-size: 14px; font-weight: 700; letter-spacing: 0.12em; color: #D4AF37">運営会社</p>
+<div style="flex: 1 1 420px; min-width: 0"><dl style="margin: 0; display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 12px 16px; font-size: 15px">
+<dt style="color: #B8C6D8">会社名</dt><dd style="margin: 0; font-weight: 700">株式会社Beau Belle</dd>
+<dt style="color: #B8C6D8">代表者</dt><dd style="margin: 0">伊藤 彰彦</dd>
+<dt style="color: #B8C6D8">所在地</dt><dd style="margin: 0">福島県福島市大森字下町3番地の14</dd>
+<dt style="color: #B8C6D8">設立</dt><dd style="margin: 0">2026年3月12日</dd>
+<dt style="color: #B8C6D8">事業内容</dt><dd style="margin: 0">整体院・美容サロン・健康サロンの運営、フランチャイズ本部運営</dd>
+<dt style="color: #B8C6D8">関連会社</dt><dd style="margin: 0"><span style="font-weight: 700">株式会社<span lang="en">ITO total health care</span></span><br><span style="font-size: 14px; color: #D4DEEB">整骨院・治療院、プライベートジム、エステ、コンサルティング</span></dd>
+</dl></div>
+</div>
+</div>
+</section>
+<!-- FAQ -->
+<section id="faq">
+<div style="max-width: 880px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 32px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>FAQ</p>
+<h2 style="font-size: clamp(22px, 2.6vw, 30px); font-weight: 700; line-height: 1.45; color: #1B365D">よくあるご質問</h2>
+</div>
+<div style="display: flex; flex-direction: column; border-top: 1px solid #DCE3EB">
+<details style="border-bottom: 1px solid #DCE3EB"><summary style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 4px; font-size: 17px; font-weight: 700; min-height: 44px"><span><span style="color: #8C6D12; margin-right: 10px">Q.</span>整体の経験が少なくても加盟できますか？</span><span class="faq-plus" aria-hidden="true" style="font-size: 24px; color: #1B365D; transition: transform .2s">+</span></summary><p style="padding: 0 4px 22px 30px; font-size: 15px; color: #4A5568">[本部の方針をご記入ください。例：経験年数の目安、研修でカバーできる範囲など]</p></details>
+<details style="border-bottom: 1px solid #DCE3EB"><summary style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 4px; font-size: 17px; font-weight: 700; min-height: 44px"><span><span style="color: #8C6D12; margin-right: 10px">Q.</span>今経営している院から、Beau Belleに切り替えることはできますか？</span><span class="faq-plus" aria-hidden="true" style="font-size: 24px; color: #1B365D; transition: transform .2s">+</span></summary><p style="padding: 0 4px 22px 30px; font-size: 15px; color: #4A5568">はい、ご相談いただけます。現在の院の状況を伺ったうえで、最適な進め方をご提案します。</p></details>
+<details style="border-bottom: 1px solid #DCE3EB"><summary style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 4px; font-size: 17px; font-weight: 700; min-height: 44px"><span><span style="color: #8C6D12; margin-right: 10px">Q.</span>どの地域で開業できますか？地方でも可能ですか？</span><span class="faq-plus" aria-hidden="true" style="font-size: 24px; color: #1B365D; transition: transform .2s">+</span></summary><p style="padding: 0 4px 22px 30px; font-size: 15px; color: #4A5568">全国で開業いただけます。地方でも安定した経営を目指せるモデルとして設計しており、物件選定・立地アドバイスから本部がサポートします。</p></details>
+<details style="border-bottom: 1px solid #DCE3EB"><summary style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 4px; font-size: 17px; font-weight: 700; min-height: 44px"><span><span style="color: #8C6D12; margin-right: 10px">Q.</span>加盟金・研修費以外にかかる費用はありますか？</span><span class="faq-plus" aria-hidden="true" style="font-size: 24px; color: #1B365D; transition: transform .2s">+</span></summary><p style="padding: 0 4px 22px 30px; font-size: 15px; color: #4A5568">開業後は売上の6％のロイヤリティがかかります。そのほか、物件取得費や内装費などの開業資金が必要です。物件により変わりますので、説明会・個別相談で詳しくご案内します。</p></details>
+<details style="border-bottom: 1px solid #DCE3EB"><summary style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 4px; font-size: 17px; font-weight: 700; min-height: 44px"><span><span style="color: #8C6D12; margin-right: 10px">Q.</span>契約期間はどのくらいですか？</span><span class="faq-plus" aria-hidden="true" style="font-size: 24px; color: #1B365D; transition: transform .2s">+</span></summary><p style="padding: 0 4px 22px 30px; font-size: 15px; color: #4A5568">契約期間は5年で、更新が可能です。</p></details>
+<details style="border-bottom: 1px solid #DCE3EB"><summary style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 4px; font-size: 17px; font-weight: 700; min-height: 44px"><span><span style="color: #8C6D12; margin-right: 10px">Q.</span>説明会に参加したら、必ず加盟しなければいけませんか？</span><span class="faq-plus" aria-hidden="true" style="font-size: 24px; color: #1B365D; transition: transform .2s">+</span></summary><p style="padding: 0 4px 22px 30px; font-size: 15px; color: #4A5568">いいえ。説明会・個別相談は情報収集の場としてお気軽にご利用ください。ご納得いただけるまで、ご質問にお答えします。</p></details>
+</div>
+</div>
+</section>
+
+<!-- Contact -->
+<section id="contact" style="background: #FFFFFF; margin: 0 clamp(10px, 1.8vw, 24px); overflow: hidden; margin-bottom: 24px">
+<div style="max-width: 1000px; margin: 0 auto; padding: clamp(64px, 8vw, 104px) 24px; display: flex; flex-direction: column; gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<p lang="en" style="font-family: Inter, sans-serif; font-size: clamp(40px, 5.6vw, 72px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; color: #1B365D; display: flex; align-items: center; gap: 0.3em"><span aria-hidden="true" style="width: 0.14em; height: 0.14em; border-radius: 50%; background: #D4AF37; flex: 0 0 auto"></span>Contact</p>
+<h2 style="font-size: clamp(24px, 3.2vw, 36px); font-weight: 700; line-height: 1.5; color: #1B365D">まずはLINEで、気軽にご相談ください</h2>
+<p style="font-size: 16px; color: #4A5568">友だち追加だけで、ご質問から説明会・個別相談のご予約まで、LINEで完結します。</p>
+</div>
+<div style="background: #F4F7FA; padding: clamp(28px, 4vw, 48px); display: flex; flex-wrap: wrap; gap: 40px; align-items: center">
+<div style="flex: 999 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 22px">
+<p style="font-size: 14px; font-weight: 700; color: #07803B">LINE友だち追加でできること</p>
+<ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; font-size: 17px">
+<li style="display: flex; gap: 12px; align-items: flex-start"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg><span><strong>開業資金や収支の詳細をご案内</strong><br><span style="font-size: 14px; color: #4A5568">ご相談内容に合わせて、本部から詳しい情報をお送りします</span></span></li>
+<li style="display: flex; gap: 12px; align-items: flex-start"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg><span><strong>わからないことを気軽に質問</strong><br><span style="font-size: 14px; color: #4A5568">本部スタッフがチャットでお答えします</span></span></li>
+<li style="display: flex; gap: 12px; align-items: flex-start"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D4AF37" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"></path></svg><span><strong>説明会・個別相談のご予約</strong><br><span style="font-size: 14px; color: #4A5568">オンライン・対面どちらもご相談いただけます</span></span></li>
+</ul>
+<a href="#contact" style="display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; background: #07803B; color: #FFFFFF; font-weight: 700; font-size: 19px; padding: 10px 10px 10px 28px; gap: 16px; max-width: 420px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5c0 4.1-4 7.5-9 7.5-1 0-2-.1-2.9-.4L4 20l1.3-3.6C3.9 15 3 13.3 3 11.5 3 7.4 7 4 12 4s9 3.4 9 7.5z"></path></svg>LINEで相談する（無料）<span aria-hidden="true" style="width: 34px; height: 34px; background: #FFFFFF; color: #07803B; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-left: auto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span></a>
+<p style="font-size: 13px; color: #4A5568">※LINEでの無理な勧誘は一切いたしません。</p>
+</div>
+<div style="flex: 1 1 200px; display: flex; flex-direction: column; align-items: center; gap: 10px">
+<div role="img" aria-label="LINE友だち追加用QRコードの配置場所" style="width: 180px; height: 180px; border: 2px dashed #C8D2DE; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #4A5568; text-align: center">LINE<br>QRコード</div>
+<p style="font-size: 13px; color: #4A5568">パソコンの方はスマホで読み取り</p>
+</div>
+</div>
+<details id="form" style="background: #F4F7FA">
+<summary style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 24px clamp(24px, 4vw, 40px); font-size: 17px; font-weight: 700; color: #1B365D; min-height: 44px"><span>LINEをご利用でない方はこちら（フォーム・メール）</span><span class="faq-plus" aria-hidden="true" style="font-size: 26px; transition: transform .2s">+</span></summary>
+<form style="padding: 0 clamp(24px, 4vw, 40px) 36px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700">お名前 <input type="text" autocomplete="name" placeholder="山田 太郎" style="padding: 12px 14px; border: 1.5px solid #C8D2DE"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700">メールアドレス <input type="email" autocomplete="email" placeholder="example@mail.com" style="padding: 12px 14px; border: 1.5px solid #C8D2DE"></label>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700">電話番号 <input type="tel" autocomplete="tel" placeholder="090-1234-5678" style="padding: 12px 14px; border: 1.5px solid #C8D2DE"></label>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px; font-size: 15px; font-weight: 700">ご相談内容（任意） <textarea rows="3" placeholder="説明会の希望日、ご質問など" style="padding: 12px 14px; border: 1.5px solid #C8D2DE; resize: vertical"></textarea></label>
+<label style="display: flex; gap: 10px; align-items: center; font-size: 15px; min-height: 44px"><input type="checkbox" style="width: 20px; height: 20px; accent-color: #1B365D"><span><a href="#contact">プライバシーポリシー</a>に同意する</span></label>
+<button type="button" style="align-self: center; width: 100%; max-width: 340px; background: #1B365D; color: #FFFFFF; border: 0; font-weight: 700; font-size: 17px; padding: 17px 28px; cursor: pointer">送信する</button>
+<p style="font-size: 14px; color: #4A5568; text-align: center">メールでのお問い合わせ：<a href="mailto:info@beaubelle-fc.com" lang="en">info@beaubelle-fc.com</a></p>
+</form>
+</details>
+</div>
+</section>
+
+<footer style="background: #10223D; color: #B8C6D8">
+<div style="max-width: 1200px; margin: 0 auto; padding: 32px 24px 96px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 13px">
+<div style="display: flex; align-items: center; gap: 14px"><img src="/fc/logo-lockup-white.png" alt="beau belle." style="height: 36px; width: auto; display: block"><p>株式会社Beau Belle｜Beau Belle フランチャイズ本部<br><a href="mailto:info@beaubelle-fc.com" lang="en" style="color: #B8C6D8">info@beaubelle-fc.com</a></p></div>
+<div style="display: flex; gap: 20px; flex-wrap: wrap"><a href="#contact" style="color: #B8C6D8">プライバシーポリシー</a><span lang="en">© Beau Belle Inc.</span></div>
+</div>
+</footer>
+
+<div class="pc-bar" style="position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: rgba(255,255,255,0.97); border-top: 1px solid #E3E9F0; padding: 14px 32px; justify-content: flex-end; align-items: center; gap: 16px; box-shadow: 0 -6px 20px rgba(27,54,93,0.06)">
+<p style="margin-right: auto; font-size: 15px; font-weight: 700; color: #1B365D">FC加盟のご相談は無料です</p>
+<a href="mailto:info@beaubelle-fc.com" style="text-decoration: none; border: 1.5px solid #1B365D; color: #1B365D; font-weight: 700; font-size: 15px; padding: 12px 26px">メールで問い合わせ</a>
+<a href="#contact" style="text-decoration: none; background: #07803B; color: #FFFFFF; font-weight: 700; font-size: 15px; padding: 13px 30px">LINEで相談する（無料）</a>
+</div>
+<div class="sp-bar" style="position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: rgba(255,255,255,0.97); border-top: 1px solid #E3E9F0; padding: 10px 16px">
+<a href="#contact" style="display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; background: #07803B; color: #FFFFFF; font-weight: 700; font-size: 17px; padding: 14px"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5c0 4.1-4 7.5-9 7.5-1 0-2-.1-2.9-.4L4 20l1.3-3.6C3.9 15 3 13.3 3 11.5 3 7.4 7 4 12 4s9 3.4 9 7.5z"></path></svg>LINEで相談する（無料）<span aria-hidden="true" style="width: 34px; height: 34px; background: #FFFFFF; color: #07803B; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; margin-left: auto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span></a>
+</div>
+
+</div>
+<script is:inline>
+document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('menuBtn'),m=document.getElementById('spMenu');if(!b||!m)return;function set(o){m.hidden=!o;b.setAttribute('aria-expanded',o?'true':'false');b.setAttribute('aria-label',o?'メニューを閉じる':'メニューを開く');b.querySelector('.ico-open').hidden=o;b.querySelector('.ico-close').hidden=!o}b.addEventListener('click',function(){set(m.hidden)});m.addEventListener('click',function(e){if(e.target.closest('a'))set(false)})});
+</script>
+</body>
+</html>
